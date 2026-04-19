@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HSR Layout — Cellular Coverage Routing</title>
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.css" rel="stylesheet" />
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0f1117; color: #e2e8f0; }
+    #map { position: absolute; inset: 0; }
+
+    .panel {
+      position: absolute;
+      background: rgba(13, 15, 20, 0.93);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(255,255,255,0.07);
+      border-radius: 14px;
+      z-index: 10;
+    }
+
+    #panel-main { top: 16px; left: 16px; width: 300px; padding: 18px; }
+    #panel-tcu  { top: 16px; right: 16px; width: 288px; padding: 18px; display: none; }
+    #legend     { bottom: 28px; left: 16px; padding: 12px 14px; }
+
+    .tabs { display: flex; gap: 4px; margin-bottom: 16px; }
+    .tab {
+      flex: 1; padding: 7px 0; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.08);
+      background: transparent; color: #64748b;
+      font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.15s;
+    }
+    .tab:hover { color: #94a3b8; background: rgba(255,255,255,0.04); }
+    .tab.active { background: rgba(99,102,241,0.2); border-color: #6366f1; color: #a5b4fc; }
+
+    .section-label {
+      font-size: 11px; font-weight: 600; letter-spacing: 0.07em;
+      text-transform: uppercase; color: #475569; margin-bottom: 10px;
+    }
+    .divider { height: 1px; background: rgba(255,255,255,0.05); margin: 14px 0; }
+
+    .point-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .point-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+    .dot-a { background: #22d3ee; box-shadow: 0 0 6px #22d3ee66; }
+    .dot-b { background: #f472b6; box-shadow: 0 0 6px #f472b666; }
+    .point-label { font-size: 11px; color: #475569; min-width: 14px; }
+    .point-value { font-size: 11px; color: #94a3b8; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .point-btn {
+      font-size: 10px; padding: 3px 8px; border-radius: 5px;
+      border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.04);
+      color: #64748b; cursor: pointer; transition: all 0.15s;
+    }
+    .point-btn:hover { color: #e2e8f0; background: rgba(255,255,255,0.08); }
+    .point-btn.active { background: rgba(99,102,241,0.25); border-color: #6366f1; color: #a5b4fc; }
+
+    .slider-row { margin-bottom: 14px; }
+    .slider-header { display: flex; justify-content: space-between; margin-bottom: 6px; }
+    .slider-header span:first-child { font-size: 11px; color: #64748b; }
+    .slider-header span:last-child  { font-size: 12px; font-weight: 700; color: #a5b4fc; }
+    input[type=range] {
+      width: 100%; -webkit-appearance: none; height: 3px; border-radius: 2px;
+      background: rgba(99,102,241,0.35); outline: none; cursor: pointer;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%;
+      background: #fff; box-shadow: 0 0 0 3px rgba(99,102,241,0.35);
+    }
+    .slider-hints { display: flex; justify-content: space-between; font-size: 10px; color: #334155; margin-top: 4px; }
+
+    .btn-row { display: flex; gap: 6px; }
+    .btn {
+      flex: 1; padding: 9px 0; border-radius: 8px; border: none;
+      font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.15s;
+    }
+    .btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .btn-primary { background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff; }
+    .btn-primary:hover:not(:disabled) { opacity: 0.85; }
+    .btn-secondary { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); color: #64748b; }
+    .btn-secondary:hover:not(:disabled) { color: #e2e8f0; background: rgba(255,255,255,0.09); }
+    .btn-danger { background: rgba(239,68,68,0.12); border: 1px solid rgba(239,68,68,0.25); color: #f87171; }
+    .btn-danger:hover:not(:disabled) { background: rgba(239,68,68,0.2); }
+
+    #status, #compare-status, #tcu-pane-status, #tcu-live-status {
+      margin-top: 10px; font-size: 11px; color: #475569;
+      text-align: center; min-height: 15px; line-height: 1.6;
+    }
+
+    .chips { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; justify-content: center; }
+    .chip { font-size: 10px; padding: 2px 7px; border-radius: 4px; font-weight: 600; }
+    .chip-good { background: rgba(34,197,94,0.12);  color: #4ade80; }
+    .chip-fair { background: rgba(245,158,11,0.12); color: #fbbf24; }
+    .chip-poor { background: rgba(239,68,68,0.12);  color: #f87171; }
+    .chip-none { background: rgba(71,85,105,0.25);  color: #94a3b8; }
+
+    .mode-pane { display: none; }
+    .mode-pane.active { display: block; }
+
+    /* TCU panel */
+    .tcu-stat { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; }
+    .tcu-stat span:first-child { font-size: 11px; color: #475569; }
+    .tcu-stat span:last-child  { font-size: 12px; font-weight: 600; color: #94a3b8; }
+    .val-good { color: #4ade80 !important; }
+    .val-warn { color: #fbbf24 !important; }
+    .val-bad  { color: #f87171 !important; }
+
+    .pulse { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #22c55e; margin-right: 6px; animation: blink 1.4s infinite; }
+    .pulse.idle { background: #475569; animation: none; }
+    @keyframes blink { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.3;transform:scale(1.4)} }
+
+    .tcu-live-title {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 14px; font-size: 15px; font-weight: 700; color: #e2e8f0;
+    }
+    .tcu-live-subtitle { font-size: 11px; color: #64748b; margin-bottom: 12px; line-height: 1.6; }
+
+    #legend h3 { font-size: 10px; color: #475569; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 8px; }
+    .legend-row { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; font-size: 11px; color: #64748b; }
+    .legend-line { width: 22px; height: 3px; border-radius: 2px; flex-shrink: 0; }
+
+    #picking-hint {
+      position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+      background: rgba(99,102,241,0.92); color: #fff; font-size: 12px;
+      padding: 6px 16px; border-radius: 20px; z-index: 20;
+      pointer-events: none; display: none;
+    }
+  </style>
+</head>
+<body>
+<div id="map"></div>
+<div id="picking-hint"></div>
+
+<!-- MAIN PANEL -->
+<div id="panel-main" class="panel">
+  <div class="tabs">
+    <button class="tab active" onclick="switchMode('route')">Route</button>
+    <button class="tab" onclick="switchMode('compare')">Compare</button>
+    <button class="tab" onclick="switchMode('tcu')">TCU</button>
+  </div>
+
+  <div class="section-label">Waypoints</div>
+  <div class="point-row">
+    <div class="point-dot dot-a"></div>
+    <span class="point-label">A</span>
+    <span class="point-value" id="a-coords">not set</span>
+    <button class="point-btn" id="btn-a" onclick="startPicking('A')">Set</button>
+  </div>
+  <div class="point-row">
+    <div class="point-dot dot-b"></div>
+    <span class="point-label">B</span>
+    <span class="point-value" id="b-coords">not set</span>
+    <button class="point-btn" id="btn-b" onclick="startPicking('B')">Set</button>
+  </div>
+
+  <div class="divider"></div>
+
+  <!-- ROUTE PANE -->
+  <div id="pane-route" class="mode-pane active">
+    <div class="slider-row">
+      <div class="slider-header"><span>Coverage weight (W)</span><span id="w-val">0.00</span></div>
+      <input type="range" id="w-slider" min="0" max="1" step="0.05" value="0" oninput="onWChange(this.value)" />
+      <div class="slider-hints"><span>fastest</span><span>best coverage</span></div>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-primary" id="route-btn" disabled onclick="computeRoute()">Compute</button>
+      <button class="btn btn-secondary" onclick="clearAll()">Clear</button>
+    </div>
+    <div id="status">Set points A and B to begin</div>
+    <div class="chips" id="chips"></div>
+  </div>
+
+  <!-- COMPARE PANE -->
+  <div id="pane-compare" class="mode-pane">
+    <p style="font-size:11px;color:#475569;margin-bottom:12px;line-height:1.6">Overlays W=0 (fastest), W=0.5 (balanced), and W=1.0 (best coverage) simultaneously.</p>
+    <div class="btn-row">
+      <button class="btn btn-primary" id="compare-btn" disabled onclick="runCompare()">Compare All</button>
+      <button class="btn btn-secondary" onclick="clearAll()">Clear</button>
+    </div>
+    <div id="compare-status"></div>
+  </div>
+
+  <!-- TCU PANE -->
+  <div id="pane-tcu" class="mode-pane">
+    <div class="slider-row">
+      <div class="slider-header"><span>Cache radius (R)</span><span id="r-val">500 m</span></div>
+      <input type="range" id="r-slider" min="100" max="1000" step="50" value="500" oninput="onRChange(this.value)" />
+      <div class="slider-hints"><span>100 m</span><span>1000 m</span></div>
+    </div>
+    <div class="slider-row">
+      <div class="slider-header"><span>Coverage weight (W)</span><span id="tcu-w-val">0.50</span></div>
+      <input type="range" id="tcu-w-slider" min="0" max="1" step="0.05" value="0.5" oninput="onTcuWChange(this.value)" />
+      <div class="slider-hints"><span>fastest</span><span>best coverage</span></div>
+    </div>
+    <div class="slider-row">
+      <div class="slider-header"><span>Tick interval (T)</span><span id="t-val">10 s</span></div>
+      <input type="range" id="t-slider" min="2" max="30" step="1" value="10" oninput="onTChange(this.value)" />
+      <div class="slider-hints"><span>2 s</span><span>30 s</span></div>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-primary"  id="tcu-start-btn" disabled onclick="startTCU()">Start TCU</button>
+      <button class="btn btn-danger"   id="tcu-stop-btn"  disabled onclick="stopTCU()">Stop</button>
+    </div>
+    <div id="tcu-pane-status">Set A and B, then Start TCU</div>
+  </div>
+</div>
+
+<!-- TCU LIVE PANEL -->
+<div id="panel-tcu" class="panel">
+  <div class="tcu-live-title">
+    <span>TCU Live</span>
+    <span><span id="pulse-dot" class="pulse idle"></span>Active</span>
+  </div>
+  <div class="tcu-live-subtitle">Local reroute stays inside the cache circle while the remaining global path stays visible beneath it.</div>
+  <div class="tcu-stat"><span>Session</span><span id="tcu-session-id">-</span></div>
+  <div class="tcu-stat"><span>Tick</span><span id="tcu-tick">#0</span></div>
+  <div class="tcu-stat"><span>Distance left</span><span id="tcu-dist">-</span></div>
+  <div class="tcu-stat"><span>Local length</span><span id="tcu-local-len">-</span></div>
+  <div class="tcu-stat"><span>Radius</span><span id="tcu-r-live">-</span></div>
+  <div class="chips" id="tcu-chips"></div>
+  <div id="tcu-live-status">Status: Idle</div>
+</div>
+
+<!-- LEGEND -->
+<div id="legend" class="panel">
+  <h3>Road coverage</h3>
+  <div class="legend-row"><div class="legend-line" style="background:#22c55e"></div>Good</div>
+  <div class="legend-row"><div class="legend-line" style="background:#f59e0b"></div>Fair</div>
+  <div class="legend-row"><div class="legend-line" style="background:#ef4444"></div>Poor</div>
+  <div class="legend-row"><div class="legend-line" style="background:#475569"></div>None</div>
+  <div class="divider" style="margin:8px 0"></div>
+  <h3>Routes</h3>
+  <div class="legend-row"><div class="legend-line" style="background:#6366f1;height:4px"></div>Single</div>
+  <div class="legend-row"><div class="legend-line" style="background:#38bdf8"></div>Fastest (W=0)</div>
+  <div class="legend-row"><div class="legend-line" style="background:#a78bfa"></div>Balanced (W=0.5)</div>
+  <div class="legend-row"><div class="legend-line" style="background:#34d399"></div>Best cov (W=1)</div>
+  <div class="legend-row"><div class="legend-line" style="background:#f59e0b;height:4px"></div>TCU local</div>
+  <div class="legend-row"><div class="legend-line" style="background:#6366f1;opacity:0.3"></div>TCU global</div>
+</div>
+
+<script>
+mapboxgl.accessToken = '';
+
+const map = new mapboxgl.Map({
+  container: 'map',
+  style: 'mapbox://styles/mapbox/dark-v11',
+  center: [77.6398, 12.9123],
+  zoom: 14
+});
+
+const API = 'http://localhost:8000';
+const PG  = 'http://localhost:7800';
+const TCU_SPEED_MPS = 8;
+const SIM_PENALTY = { good: 6.0, fair: 2.5, poor: 1.0, none: 0.0 };
+const SIM_FLIP = { good: 'none', fair: 'poor', poor: 'fair', none: 'good' };
+
+let pointA = null, pointB = null, picking = null;
+let markerA = null, markerB = null;
+let currentW = 0.0, currentR = 500, currentT = 10, tcuW = 0.5;
+let activeMode = 'route';
+let tcuSessionId = null, tcuTickTimer = null, tcuCarMarker = null;
+let tcuSimPath = [], tcuSimIndex = 0;
+let tcuHideTimer = null;
+let tcuDynamicEdges = [];
+
+// ── map load ────────────────────────────────────────────────────────────────
+map.on('load', () => {
+  // Coverage tiles
+  map.addSource('road-coverage', { type:'vector', tiles:[`${PG}/public.road_coverage/{z}/{x}/{y}.pbf`], minzoom:10, maxzoom:18 });
+  map.addLayer({ id:'roads-coverage', type:'line', source:'road-coverage', 'source-layer':'road_coverage',
+    paint:{
+      'line-color':['match',['get','coverage_class'],'good','#22c55e','fair','#f59e0b','poor','#ef4444','none','#475569','#475569'],
+      'line-width':['interpolate',['linear'],['zoom'],12,1.5,16,4],
+      'line-opacity':0.85
+    }
+  });
+
+  map.addSource('ways-split', { type:'vector', tiles:[`${PG}/public.ways_split/{z}/{x}/{y}.pbf`], minzoom:10, maxzoom:18 });
+  map.addSource('tcu-flips', { type:'geojson', data:{type:'FeatureCollection',features:[]} });
+  map.addLayer({
+    id:'tcu-flips-layer',
+    type:'line',
+    source:'tcu-flips',
+    paint:{
+      'line-color':'#fb7185',
+      'line-width':3,
+      'line-opacity':0.85,
+      'line-dasharray':[1.5,1.2]
+    }
+  });
+
+  // Towers
+  map.addSource('cell-towers', { type:'vector', tiles:[`${PG}/public.cell_towers/{z}/{x}/{y}.pbf`], minzoom:12, maxzoom:18 });
+  map.addLayer({ id:'towers-layer', type:'circle', source:'cell-towers', 'source-layer':'cell_towers',
+    paint:{
+      'circle-radius':['interpolate',['linear'],['zoom'],12,3,16,7],
+      'circle-color':['match',['get','network_class'],'4G','#22d3ee','3G','#a78bfa','2G','#fb923c','#94a3b8'],
+      'circle-stroke-color':'rgba(0,0,0,0.5)', 'circle-stroke-width':1
+    }
+  });
+
+  // Single route
+  addLineSrc('route');
+  addLineLayer('route-glow',  'route', '#a5b4fc', 12, 0.15, 4);
+  addLineLayer('route-layer', 'route', '#6366f1',  5, 0.95, 0);
+
+  // Compare
+  for (const [id,color] of [['fastest','#38bdf8'],['balanced','#a78bfa'],['best_coverage','#34d399']]) {
+    addLineSrc(`cmp-${id}`);
+    addLineLayer(`cmp-${id}-layer`, `cmp-${id}`, color, 4, 0.85, 0);
+  }
+
+  // TCU layers
+  addLineSrc('tcu-global');
+  addLineLayer('tcu-global-layer', 'tcu-global', '#6366f1', 2, 0.28, 0);
+
+  addLineSrc('tcu-local');
+  addLineLayer('tcu-local-glow',  'tcu-local', '#fde68a', 10, 0.18, 4);
+  addLineLayer('tcu-local-layer', 'tcu-local', '#f59e0b',  4, 0.95, 0);
+
+  map.addSource('tcu-circle', { type:'geojson', data:{type:'FeatureCollection',features:[]} });
+  map.addLayer({ id:'tcu-circle-fill', type:'fill', source:'tcu-circle', paint:{'fill-color':'#6366f1','fill-opacity':0.06} });
+  map.addLayer({ id:'tcu-circle-border', type:'line', source:'tcu-circle', paint:{'line-color':'#6366f1','line-width':1.5,'line-opacity':0.4,'line-dasharray':[3,2]} });
+
+  addLineSrc('tcu-remainder');
+  addLineLayer('tcu-remainder-layer', 'tcu-remainder', '#6366f1', 2, 0.28, 0);
+
+  map.addSource('tcu-safety', { type:'geojson', data:{type:'FeatureCollection',features:[]} });
+  map.addLayer({ id:'tcu-safety-fill', type:'fill', source:'tcu-safety', paint:{'fill-color':'#f97316','fill-opacity':0.08} });
+  map.addLayer({ id:'tcu-safety-border', type:'line', source:'tcu-safety', paint:{'line-color':'#fb923c','line-width':2,'line-opacity':0.7,'line-dasharray':[2,1.5]} });
+
+  // Tower popup
+  map.on('click', 'towers-layer', (e) => {
+    if (picking) return;
+    const p = e.features[0].properties;
+    new mapboxgl.Popup({ closeButton:false })
+      .setLngLat(e.lngLat)
+      .setHTML(`<div style="font:12px/1.5 system-ui;color:#e2e8f0;background:#1e293b;padding:8px 10px;border-radius:6px">
+        <strong>${p.network_class}</strong><br>Signal: ${p.signal_dbm} dBm</div>`)
+      .addTo(map);
+  });
+  map.on('mouseenter','towers-layer', () => { if(!picking) map.getCanvas().style.cursor='pointer'; });
+  map.on('mouseleave','towers-layer', () => { if(!picking) map.getCanvas().style.cursor=''; });
+
+  setStatus('Tiles loaded — set A and B');
+});
+
+function addLineSrc(id) {
+  map.addSource(id, { type:'geojson', data:{type:'FeatureCollection',features:[]} });
+}
+function addLineLayer(id, source, color, width, opacity, blur) {
+  map.addLayer({ id, type:'line', source, paint:{'line-color':color,'line-width':width,'line-opacity':opacity,'line-blur':blur||0} });
+}
+function setGJ(srcId, gj) {
+  const s = map.getSource(srcId);
+  if (!s) return;
+  if (!gj) { s.setData({type:'FeatureCollection',features:[]}); return; }
+  s.setData(gj.type==='Feature' ? {type:'FeatureCollection',features:[gj]} : gj);
+}
+function clrSrc(id) { setGJ(id, null); }
+function getClassPenalty(name) { return SIM_PENALTY[name] ?? 6.0; }
+function flipCoverageClass(name) { return SIM_FLIP[name] ?? 'none'; }
+
+function toFeatureCollection(features) {
+  return { type:'FeatureCollection', features };
+}
+
+function lineFeatureFromCoords(coords, properties = {}) {
+  return { type:'Feature', geometry:{ type:'LineString', coordinates: coords }, properties };
+}
+
+function haversineMeters(lon1, lat1, lon2, lat2) {
+  const R = 6371000;
+  const toRad = (deg) => deg * Math.PI / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const p1 = toRad(lat1);
+  const p2 = toRad(lat2);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+function interpolateCoord(a, b, t) {
+  return [
+    a[0] + (b[0] - a[0]) * t,
+    a[1] + (b[1] - a[1]) * t,
+  ];
+}
+
+function densifyPath(coords, stepMeters) {
+  if (!Array.isArray(coords) || coords.length < 2) return coords || [];
+  const out = [coords[0]];
+  for (let i = 1; i < coords.length; i++) {
+    const start = coords[i - 1];
+    const end = coords[i];
+    const dist = haversineMeters(start[0], start[1], end[0], end[1]);
+    const segments = Math.max(1, Math.ceil(dist / Math.max(stepMeters, 5)));
+    for (let j = 1; j <= segments; j++) out.push(interpolateCoord(start, end, j / segments));
+  }
+  return out;
+}
+
+function isCoordInsideCircle(coord, center, radiusM) {
+  return haversineMeters(coord[0], coord[1], center[0], center[1]) <= radiusM;
+}
+
+function geometryToLines(geometry) {
+  if (!geometry) return [];
+  if (geometry.type === 'LineString') return [geometry.coordinates];
+  if (geometry.type === 'MultiLineString') return geometry.coordinates;
+  return [];
+}
+
+function collectDynamicEdges() {
+  const features = map.querySourceFeatures('ways-split', { sourceLayer:'ways_split' }) || [];
+  const deduped = new Map();
+  for (const feature of features) {
+    const id = Number(feature.properties?.id);
+    if (!Number.isFinite(id) || deduped.has(id)) continue;
+    const baseClass = feature.properties?.coverage_class || 'none';
+    const lines = geometryToLines(feature.geometry);
+    if (!lines.length || lines[0].length < 2) continue;
+    deduped.set(id, {
+      edge_id: id,
+      base_class: baseClass,
+      coverage_class: flipCoverageClass(baseClass),
+      penalty: getClassPenalty(flipCoverageClass(baseClass)),
+      coordinates: lines[0],
+    });
+  }
+  const sorted = [...deduped.values()].sort((a, b) => a.edge_id - b.edge_id);
+  return sorted.filter((_, index) => index % 10 === 0);
+}
+
+function updateDynamicFlipLayer(currentPos = null) {
+  const features = tcuDynamicEdges
+    .filter((edge) => !currentPos || edge.coordinates.some((coord) => isCoordInsideCircle(coord, currentPos, currentR)))
+    .map((edge) => lineFeatureFromCoords(edge.coordinates, { edge_id: edge.edge_id, coverage_class: edge.coverage_class }));
+  setGJ('tcu-flips', toFeatureCollection(features));
+}
+
+function getDynamicEdgesInCircle(currentPos) {
+  return tcuDynamicEdges.filter((edge) => edge.coordinates.some((coord) => isCoordInsideCircle(coord, currentPos, currentR)));
+}
+
+// ── map click ───────────────────────────────────────────────────────────────
+map.on('click', (e) => {
+  if (!picking) return;
+  const { lng, lat } = e.lngLat;
+  if (picking === 'A') {
+    pointA = [lng, lat];
+    document.getElementById('a-coords').textContent = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    if (markerA) markerA.remove();
+    markerA = new mapboxgl.Marker({ color:'#22d3ee' }).setLngLat([lng,lat]).addTo(map);
+    document.getElementById('btn-a').classList.remove('active');
+  } else {
+    pointB = [lng, lat];
+    document.getElementById('b-coords').textContent = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    if (markerB) markerB.remove();
+    markerB = new mapboxgl.Marker({ color:'#f472b6' }).setLngLat([lng,lat]).addTo(map);
+    document.getElementById('btn-b').classList.remove('active');
+  }
+  picking = null;
+  map.getCanvas().style.cursor = '';
+  document.getElementById('picking-hint').style.display = 'none';
+  if (pointA && pointB) {
+    ['route-btn','compare-btn','tcu-start-btn'].forEach(id => document.getElementById(id).disabled = false);
+    setStatus('Ready');
+  }
+});
+
+function startPicking(which) {
+  picking = which;
+  map.getCanvas().style.cursor = 'crosshair';
+  const h = document.getElementById('picking-hint');
+  h.textContent = `Click map to place point ${which}`;
+  h.style.display = 'block';
+  document.getElementById('btn-a').classList.toggle('active', which==='A');
+  document.getElementById('btn-b').classList.toggle('active', which==='B');
+}
+
+// ── mode tabs ───────────────────────────────────────────────────────────────
+function switchMode(mode) {
+  if (mode !== 'tcu' && tcuSessionId) stopTCU({ silent: true });
+  activeMode = mode;
+  document.querySelectorAll('.tab').forEach((t,i) => t.classList.toggle('active', ['route','compare','tcu'][i]===mode));
+  document.querySelectorAll('.mode-pane').forEach(p => p.classList.remove('active'));
+  document.getElementById(`pane-${mode}`).classList.add('active');
+  clearAll(true);
+}
+
+// ── sliders ──────────────────────────────────────────────────────────────────
+function onWChange(v) {
+  currentW = parseFloat(v);
+  document.getElementById('w-val').textContent = currentW.toFixed(2);
+  const s = map.getSource('route');
+  if (s && pointA && pointB) {
+    const d = s.serialize().data;
+    if (d?.features?.length > 0) computeRoute();
+  }
+}
+function onRChange(v) { currentR = parseInt(v); document.getElementById('r-val').textContent = `${currentR} m`; }
+function onTChange(v) {
+  currentT = parseInt(v);
+  document.getElementById('t-val').textContent = `${currentT} s`;
+  if (tcuTickTimer) restartTcuTimer(currentT);
+}
+function onTcuWChange(v) { tcuW = parseFloat(v); document.getElementById('tcu-w-val').textContent = tcuW.toFixed(2); }
+
+function restartTcuTimer(seconds) {
+  if (tcuTickTimer) clearInterval(tcuTickTimer);
+  tcuTickTimer = setInterval(tcuTick, seconds * 1000);
+}
+
+// ── clear ────────────────────────────────────────────────────────────────────
+function clearAll(keepPoints) {
+  stopTCU({ silent: true, keepGlobal: false });
+  ['route','cmp-fastest','cmp-balanced','cmp-best_coverage','tcu-global','tcu-local','tcu-circle','tcu-remainder','tcu-flips','tcu-safety'].forEach(clrSrc);
+  document.getElementById('chips').innerHTML = '';
+  document.getElementById('tcu-chips').innerHTML = '';
+  document.getElementById('compare-status').textContent = '';
+  if (!keepPoints) setStatus('Set points A and B to begin');
+}
+
+// ── ROUTE ───────────────────────────────────────────────────────────────────
+async function computeRoute() {
+  if (!pointA || !pointB) return;
+  setStatus('Computing…');
+  document.getElementById('chips').innerHTML = '';
+  try {
+    const res = await fetch(`${API}/route?ox=${pointA[0]}&oy=${pointA[1]}&dx=${pointB[0]}&dy=${pointB[1]}&w=${currentW}`);
+    if (!res.ok) throw new Error((await res.json()).detail || `HTTP ${res.status}`);
+    const d = await res.json();
+    setGJ('route', d.geojson);
+    setStatus(`${(d.total_length_m/1000).toFixed(2)} km · ${d.edge_count} segs · W=${d.W}`);
+    showChips('chips', d.coverage_summary);
+  } catch(e) { setStatus(`Error: ${e.message}`); }
+}
+
+// ── COMPARE ─────────────────────────────────────────────────────────────────
+async function runCompare() {
+  if (!pointA || !pointB) return;
+  document.getElementById('compare-status').textContent = 'Computing…';
+  try {
+    const res = await fetch(`${API}/compare?ox=${pointA[0]}&oy=${pointA[1]}&dx=${pointB[0]}&dy=${pointB[1]}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const lines = [];
+    for (const [key, srcId] of [['fastest','fastest'],['balanced','balanced'],['best_coverage','best_coverage']]) {
+      const r = data[key];
+      setGJ(`cmp-${srcId}`, r?.geojson || null);
+      if (r) lines.push(`${key.replace('_',' ')}: ${(r.total_length_m/1000).toFixed(2)} km · ${r.coverage_summary.good}% good`);
+    }
+    document.getElementById('compare-status').textContent = lines.join('\n');
+  } catch(e) { document.getElementById('compare-status').textContent = `Error: ${e.message}`; }
+}
+
+// ── TCU ─────────────────────────────────────────────────────────────────────
+async function startTCU() {
+  if (!pointA || !pointB) return;
+  if (tcuHideTimer) { clearTimeout(tcuHideTimer); tcuHideTimer = null; }
+  stopTCU({ silent: true });
+  setTcuStatus('Creating session…');
+  document.getElementById('panel-tcu').style.display = 'block';
+  try {
+    const res = await fetch(`${API}/tcu/session`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ ox:pointA[0], oy:pointA[1], dx:pointB[0], dy:pointB[1], w:tcuW, cache_radius_m:currentR, tick_interval_s:currentT })
+    });
+    if (!res.ok) throw new Error((await res.json()).detail || `HTTP ${res.status}`);
+    const d = await res.json();
+
+    tcuSessionId = d.session_id;
+    tcuDynamicEdges = collectDynamicEdges();
+    tcuSimPath   = densifyPath(d.global_geojson?.geometry?.coordinates || [], Math.max(currentT * TCU_SPEED_MPS, 20));
+    tcuSimIndex  = 0;
+
+    if (tcuSimPath.length < 2) throw new Error('Global route geometry is empty');
+
+    document.getElementById('tcu-session-id').textContent = tcuSessionId;
+    document.getElementById('tcu-r-live').textContent     = `${currentR} m`;
+    document.getElementById('tcu-tick').textContent       = '#0';
+    document.getElementById('tcu-local-len').textContent  = '-';
+    document.getElementById('tcu-dist').textContent       = `${(d.global_length_m/1000).toFixed(2)} km`;
+    document.getElementById('pulse-dot').classList.remove('idle');
+
+    setGJ('tcu-global', d.global_geojson);
+    updateDynamicFlipLayer(pointA);
+    updateCar(pointA[0], pointA[1]);
+
+    document.getElementById('tcu-start-btn').disabled = true;
+    document.getElementById('tcu-stop-btn').disabled  = false;
+    setTcuStatus(`Session ${tcuSessionId} · ${tcuDynamicEdges.length} simulated edge flips · ticking every ${currentT}s`);
+
+    restartTcuTimer(currentT);
+    tcuTick();
+  } catch(e) {
+    setTcuStatus(`Error: ${e.message}`);
+    document.getElementById('panel-tcu').style.display = 'none';
+  }
+}
+
+async function tcuTick() {
+  if (!tcuSessionId) return;
+
+  tcuSimIndex = Math.min(tcuSimIndex + 1, tcuSimPath.length - 1);
+  const [lon, lat] = tcuSimPath[tcuSimIndex];
+  updateCar(lon, lat);
+  const currentPos = [lon, lat];
+  const activeDynamicEdges = getDynamicEdgesInCircle(currentPos);
+  updateDynamicFlipLayer(currentPos);
+
+  try {
+    const res = await fetch(`${API}/tcu/tick`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ session_id:tcuSessionId, lon, lat, dynamic_edges: activeDynamicEdges })
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const d = await res.json();
+
+    if (d.arrived) {
+      setTcuStatus('Arrived at destination');
+      stopTCU({ keepGlobal: true });
+      return;
+    }
+
+    setGJ('tcu-local',     d.local_path);
+    setGJ('tcu-remainder', d.global_remainder);
+    setGJ('tcu-circle',    d.cache_circle);
+    setGJ('tcu-safety',    d.safety?.teardrop_geojson || null);
+
+    document.getElementById('tcu-tick').textContent      = `#${d.tick_count}`;
+    document.getElementById('tcu-dist').textContent      = `${(d.dist_to_dest_m/1000).toFixed(2)} km`;
+    document.getElementById('tcu-local-len').textContent = `${d.local_length_m} m`;
+    if (d.safety?.recommended_tick_s) {
+      document.getElementById('t-val').textContent = `${d.safety.recommended_tick_s.toFixed(1)} s`;
+      restartTcuTimer(d.safety.recommended_tick_s);
+    }
+
+    const distEl = document.getElementById('tcu-dist');
+    distEl.className = d.dist_to_dest_m < 200 ? 'val-good' : d.dist_to_dest_m < 500 ? 'val-warn' : '';
+
+    showChips('tcu-chips', d.local_coverage);
+    if (Array.isArray(d.edge_node_coords) && d.edge_node_coords.length === 2) {
+      setTcuStatus(`Tick #${d.tick_count} · safety=${d.safety?.worst_class || 'good'} · next tick ${d.safety?.recommended_tick_s || currentT}s · edge node [${d.edge_node_coords[1].toFixed(4)}, ${d.edge_node_coords[0].toFixed(4)}]`);
+    } else {
+      setTcuStatus(`Tick #${d.tick_count} · local reroute updated`);
+    }
+
+    if (tcuSimIndex >= tcuSimPath.length - 1) {
+      setTcuStatus('Simulation complete');
+      stopTCU({ keepGlobal: true });
+    }
+  } catch(e) {
+    setTcuStatus(`Tick error: ${e.message}`);
+  }
+}
+
+function stopTCU(opts = {}) {
+  const { silent = false, keepGlobal = true } = opts;
+  if (tcuTickTimer) { clearInterval(tcuTickTimer); tcuTickTimer = null; }
+  document.getElementById('tcu-start-btn').disabled = false;
+  document.getElementById('tcu-stop-btn').disabled  = true;
+  document.getElementById('pulse-dot').classList.add('idle');
+  if (tcuCarMarker) { tcuCarMarker.remove(); tcuCarMarker = null; }
+  ['tcu-local','tcu-circle','tcu-remainder'].forEach(clrSrc);
+  if (!keepGlobal) clrSrc('tcu-global');
+  clrSrc('tcu-flips');
+  clrSrc('tcu-safety');
+  if (tcuSessionId) {
+    fetch(`${API}/tcu/session/${tcuSessionId}`, { method:'DELETE' }).catch(()=>{});
+    tcuSessionId = null;
+  }
+  tcuSimPath = [];
+  tcuSimIndex = 0;
+  tcuDynamicEdges = [];
+  if (!silent) setTcuStatus('TCU stopped');
+  if (tcuHideTimer) clearTimeout(tcuHideTimer);
+  tcuHideTimer = setTimeout(() => {
+    document.getElementById('panel-tcu').style.display = 'none';
+    tcuHideTimer = null;
+  }, 150);
+}
+
+function updateCar(lon, lat) {
+  if (tcuCarMarker) tcuCarMarker.remove();
+  const el = document.createElement('div');
+  el.style.cssText = 'width:13px;height:13px;border-radius:50%;background:#f59e0b;border:2px solid #fff;box-shadow:0 0 10px #f59e0b99;';
+  tcuCarMarker = new mapboxgl.Marker({ element:el }).setLngLat([lon,lat]).addTo(map);
+}
+
+function showChips(id, summary) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.innerHTML = '';
+  for (const [k,label] of [['good','Good'],['fair','Fair'],['poor','Poor'],['none','None']]) {
+    if (summary?.[k] > 0) {
+      const c = document.createElement('span');
+      c.className = `chip chip-${k}`;
+      c.textContent = `${label} ${summary[k]}%`;
+      el.appendChild(c);
+    }
+  }
+}
+
+function setStatus(msg) { document.getElementById('status').textContent = msg; }
+function setTcuStatus(msg) {
+  document.getElementById('tcu-pane-status').textContent = msg;
+  document.getElementById('tcu-live-status').textContent = msg;
+}
+</script>
+</body>
+</html>

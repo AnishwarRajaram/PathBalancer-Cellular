@@ -1,0 +1,18 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [77.5946, 12.9716],
+          [77.5950, 12.9720]
+        ]
+      },
+      "properties": {
+        "highway": "residential"
+      }
+    }
+  ]
+}
